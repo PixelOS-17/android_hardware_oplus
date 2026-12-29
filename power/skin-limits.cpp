@@ -33,6 +33,7 @@
 #include <condition_variable>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -60,6 +61,9 @@ constexpr auto kIdleInterval = std::chrono::seconds(3);
 // While a limit applies, to notice long loads in time.
 constexpr auto kLimitInterval = std::chrono::seconds(1);
 constexpr int kHysteresis = 2000;
+// The shell temperature follows the battery and others. If the battery warms up
+// this much without any change of it, horae is stuck.
+constexpr int kStuckBatteryRise = 2000;
 
 // CPU power is estimated as the sum of speed^3 (GHz^3) of the busy cores.
 // 700 is about 15 s of two cores at 3.2 GHz, 20 is one core at 2.7 GHz.
@@ -192,15 +196,36 @@ class SkinLimits {
             cv_.wait_for(lock, step_ >= 0 ? kLimitInterval : kIdleInterval,
                          [this] { return !active_; });
             // The last limit stays while the screen is off.
-            cv_.wait(lock, [this] { return active_; });
+            if (!active_) {
+                cv_.wait(lock, [this] { return active_; });
+                // The battery may have warmed up before horae gets to run again.
+                shellTemp_.reset();
+            }
         }
+    }
+
+    // Empty if it can't be read or is stuck.
+    std::optional<int> readShellTemp() {
+        const auto temp = shell_.readMax();
+        const auto battery = battery_.readMax();
+        if (temp != shellTemp_) {
+            shellTemp_ = temp;
+            batteryTemp_ = battery;
+        }
+
+        const bool stuck =
+                battery && batteryTemp_ && *battery - *batteryTemp_ >= kStuckBatteryRise;
+        if (stuck != std::exchange(stuck_, stuck)) {
+            LOG(WARNING) << "Shell temperature is " << (stuck ? "stuck" : "updating again");
+        }
+        return stuck ? std::nullopt : temp;
     }
 
     void updateStep() {
         const int count = steps_.size();
-        const auto temp = sensors_.readMax();
+        const auto temp = readShellTemp();
         if (!temp) {
-            // Limit as if hot when the temperature can't be read.
+            // Limit as if hot when the temperature isn't known.
             step_ = count - 1;
             return;
         }
@@ -252,13 +277,19 @@ class SkinLimits {
     }
 
     const std::vector<Step> steps_;
-    ThermalSensors sensors_{{"shell_back", "shell_frame", "shell_front"}};
+    ThermalSensors shell_{{"shell_back", "shell_frame", "shell_front"}};
+    ThermalSensors battery_{{"battery"}};
     CpuLoad load_;
 
     std::mutex mutex_;
     std::condition_variable cv_;
     // The framework doesn't repeat the screen state when this service restarts.
     bool active_ = true;
+
+    // Last shell temperature, and the battery temperature when it changed.
+    std::optional<int> shellTemp_;
+    std::optional<int> batteryTemp_;
+    bool stuck_ = false;
 
     int step_ = -1;
     double credit_ = kCreditMax;
