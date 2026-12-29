@@ -13,8 +13,6 @@
 #include <android-base/strings.h>
 #include <android/binder_manager.h>
 
-#include <dirent.h>
-
 #include <algorithm>
 #include <chrono>
 #include <condition_variable>
@@ -25,11 +23,12 @@
 #include <thread>
 #include <vector>
 
+#include "thermal-sensors.h"
+
 using aidl::vendor::oplus::hardware::charger::ICharger;
 using android::base::ParseInt;
 using android::base::ReadFileToString;
 using android::base::Split;
-using android::base::StartsWith;
 using android::base::Trim;
 
 namespace oplus::power {
@@ -37,7 +36,6 @@ namespace oplus::power {
 namespace {
 
 constexpr char kConfigPath[] = "/vendor/etc/charger_cool_down.conf";
-constexpr char kThermalClassPath[] = "/sys/class/thermal";
 // Stock passes the foreground package, which the kernel only tracks.
 constexpr char kPackageName[] = "android";
 constexpr auto kPollInterval = std::chrono::seconds(3);
@@ -162,7 +160,7 @@ class ChargerCoolDown {
 
         if (online <= 0) {
             index_ = -1;
-        } else if (auto temp = readTemperature()) {
+        } else if (auto temp = sensors_.readMax()) {
             const int count = config_.levels.size();
             while (index_ + 1 < count && *temp >= config_.thresholds[index_ + 1]) {
                 index_++;
@@ -205,48 +203,6 @@ class ChargerCoolDown {
         return charger_;
     }
 
-    std::optional<int> readTemperature() {
-        if (sensorPaths_.empty()) {
-            findSensorPaths();
-        }
-
-        std::optional<int> maxTemp;
-        for (const auto& path : sensorPaths_) {
-            std::string content;
-            int temp;
-            if (ReadFileToString(path, &content) && ParseInt(Trim(content), &temp)) {
-                maxTemp = std::max(maxTemp.value_or(temp), temp);
-            }
-        }
-
-        if (!maxTemp) {
-            sensorPaths_.clear();
-        }
-
-        return maxTemp;
-    }
-
-    void findSensorPaths() {
-        std::unique_ptr<DIR, decltype(&closedir)> dir(opendir(kThermalClassPath), closedir);
-        if (!dir) {
-            PLOG(ERROR) << "Failed to open " << kThermalClassPath;
-            return;
-        }
-
-        while (dirent* entry = readdir(dir.get())) {
-            if (!StartsWith(entry->d_name, "thermal_zone")) {
-                continue;
-            }
-
-            const std::string zone = std::string(kThermalClassPath) + "/" + entry->d_name;
-            std::string type;
-            if (ReadFileToString(zone + "/type", &type) &&
-                std::ranges::find(config_.sensors, Trim(type)) != config_.sensors.end()) {
-                sensorPaths_.push_back(zone + "/temp");
-            }
-        }
-    }
-
     const Config config_;
 
     std::mutex mutex_;
@@ -254,7 +210,7 @@ class ChargerCoolDown {
     bool active_ = false;
 
     std::shared_ptr<ICharger> charger_;
-    std::vector<std::string> sensorPaths_;
+    ThermalSensors sensors_{config_.sensors};
     int index_ = -1;
     int appliedLevel_ = -1;
 };

@@ -13,6 +13,9 @@
 #include <OplusTouchConstants.h>
 
 #include "charger-cool-down.h"
+#ifdef LIBPERFMGR_EXT
+#include "skin-limits.h"
+#endif
 
 using aidl::android::hardware::power::Mode;
 using aidl::vendor::oplus::hardware::charger::ICharger;
@@ -37,6 +40,10 @@ bool isDeviceSpecificModeSupported(Mode type, bool* _aidl_return) {
 }
 
 bool setDeviceSpecificMode(Mode type, bool enabled) {
+#ifdef LIBPERFMGR_EXT
+    oplus::power::startSkinLimits();
+#endif
+
     switch (type) {
 #ifndef TAP_TO_WAKE_NODE
         case Mode::DOUBLE_TAP_TO_WAKE: {
@@ -77,6 +84,9 @@ bool setDeviceSpecificMode(Mode type, bool enabled) {
                 charger->notifyScreenStatus(enabled, &aidl_return);
             }
             oplus::power::setChargerCoolDownActive(enabled);
+#ifdef LIBPERFMGR_EXT
+            oplus::power::setSkinLimitsActive(enabled);
+#endif
             return false;
         }
         default:

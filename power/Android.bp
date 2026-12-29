@@ -10,7 +10,11 @@ cc_library_static {
     srcs: [
         "charger-cool-down.cpp",
         "power-mode.cpp",
-    ],
+        "thermal-sensors.cpp",
+    ] + select(soong_config_variable("power_libperfmgr", "mode_extension_lib"), {
+        any: ["skin-limits.cpp"],
+        default: [],
+    }),
     cppflags: select(soong_config_variable("power_libperfmgr", "mode_extension_lib"), {
         any: ["-DLIBPERFMGR_EXT"],
         default: [],
@@ -23,7 +27,21 @@ cc_library_static {
     ],
     shared_libs: [
         "libbase",
-    ],
+    ] + select(soong_config_variable("power_libperfmgr", "mode_extension_lib"), {
+        any: [
+            "//hardware/google/pixel/power-libperfmgr:libperfmgr",
+            "libutils",
+        ],
+        default: [],
+    }),
+    static_libs: select(soong_config_variable("power_libperfmgr", "mode_extension_lib"), {
+        // For the libperfmgr headers
+        any: [
+            "//hardware/google/pixel/power-libperfmgr:powerhal_flags-aconfig-cc",
+            "libaconfig_storage_read_api_cc",
+        ],
+        default: [],
+    }),
     whole_static_libs: [
         "vendor.oplus.hardware.charger-V1-ndk",
         "vendor.oplus.hardware.touch-V2-ndk",

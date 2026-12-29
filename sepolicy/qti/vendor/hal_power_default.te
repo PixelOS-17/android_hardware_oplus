@@ -12,6 +12,8 @@ hal_client_domain(hal_power_default, vendor_hal_oplus_touch)
 
 binder_call(hal_power_default, hal_oplus_touch_aidl);
 
+allow hal_power_default proc_stat:file r_file_perms;
+
 rw_dir_file(hal_power_default, proc_sched)
 rw_dir_file(hal_power_default, sysfs_devices_system_cpu)
 r_dir_file(hal_power_default, sysfs_thermal)
