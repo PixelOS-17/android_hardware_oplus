@@ -34,6 +34,10 @@ bool isDeviceSpecificModeSupported(Mode type, bool* _aidl_return) {
             *_aidl_return = true;
             return true;
 #endif
+        // The framework only sends modes that are reported as supported.
+        case Mode::INTERACTIVE:
+            *_aidl_return = true;
+            return true;
         default:
             return false;
     }
