@@ -60,6 +60,8 @@ constexpr char kCpufreqPath[] = "/sys/devices/system/cpu/cpufreq/policy";
 constexpr auto kIdleInterval = std::chrono::seconds(3);
 // While a limit applies, to notice long loads in time.
 constexpr auto kLimitInterval = std::chrono::seconds(1);
+// For downloads and other work with the screen off. Doesn't wake up the device.
+constexpr auto kScreenOffInterval = std::chrono::seconds(10);
 constexpr int kHysteresis = 2000;
 // The shell temperature follows the battery and others. If the battery warms up
 // this much without any change of it, horae is stuck.
@@ -187,20 +189,23 @@ class SkinLimits {
 
     void run() {
         load_.sample();
+        bool active = true;
         while (true) {
             updateStep();
             updateCredit();
             applyHint();
 
             std::unique_lock lock(mutex_);
-            cv_.wait_for(lock, step_ >= 0 ? kLimitInterval : kIdleInterval,
-                         [this] { return !active_; });
-            // The last limit stays while the screen is off.
-            if (!active_) {
-                cv_.wait(lock, [this] { return active_; });
+            cv_.wait_for(lock,
+                         !active      ? kScreenOffInterval
+                         : step_ >= 0 ? kLimitInterval
+                                      : kIdleInterval,
+                         [&] { return active_ != active; });
+            if (active_ && !active) {
                 // The battery may have warmed up before horae gets to run again.
                 shellTemp_.reset();
             }
+            active = active_;
         }
     }
 
