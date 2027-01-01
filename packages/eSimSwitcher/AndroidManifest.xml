@@ -13,6 +13,7 @@
     <uses-permission android:name="android.permission.WRITE_EMBEDDED_SUBSCRIPTIONS" />
 
     <application
+        android:name=".EsimSwitcherApplication"
         android:directBootAware="true"
         android:label="@string/device_settings_app_name"
         android:persistent="true"
